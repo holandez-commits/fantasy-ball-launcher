@@ -27,7 +27,7 @@ export const Route = createFileRoute("/leilao")({
   component: LeilaoPage,
 });
 
-type FA = { playerId: string; name: string; isPending: boolean; espnId: string | null };
+type FA = { playerId: string; name: string; isPending: boolean; espnId: string | null; pos: string | null };
 type MyBid = { bidId: string; salaryOffer: number; status: string };
 
 const MIN_BID = 750_000;
@@ -105,6 +105,13 @@ function LeilaoPage() {
       const inRoster = new Set(
         ((rosterRes.data ?? []) as { player_id: string }[]).map((r) => r.player_id),
       );
+      // posição conhecida dos FAs (dispensados na temporada, histórico, Basketball Reference)
+      const posRes = await callRpc("get_posicoes_fa");
+      const posMap = new Map<string, string>(
+        ((posRes.data ?? []) as { player_id: string; posicao: string | null }[])
+          .filter((r) => !!r.posicao)
+          .map((r) => [r.player_id, r.posicao as string]),
+      );
       const plRes = await db
         .from("players")
         .select("id, full_name, is_pending, espn_id")
@@ -118,6 +125,7 @@ function LeilaoPage() {
           name: p.full_name,
           isPending: !!p.is_pending,
           espnId: p.espn_id ?? null,
+          pos: posMap.get(p.id) ?? null,
         }));
       setFas(pool);
 
@@ -218,6 +226,15 @@ function LeilaoPage() {
   }, [result]);
 
   const semLance = lances != null && lances.restantes <= 0;
+  // o cap é um só e é dividido entre os lances ativos da semana
+  const comprometido = useMemo(
+    () =>
+      Object.values(myBids)
+        .filter((b) => b.status === "active")
+        .reduce((acc, b) => acc + b.salaryOffer, 0),
+    [myBids],
+  );
+  const capLivre = capAvail != null ? Math.max(0, capAvail - comprometido) : null;
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -301,8 +318,19 @@ function LeilaoPage() {
               {capAvail != null ? fmtMoney(capAvail) : "—"}
             </span>
             <span className="ml-2 text-xs text-muted-foreground">
-              (um lance isolado não pode passar disso)
+              (a soma dos seus lances ativos não pode passar disso)
             </span>
+            {capAvail != null && (
+              <div className="mt-2 border-t border-border/60 pt-2">
+                Comprometido em lances:{" "}
+                <span className="font-semibold tabular-nums">{fmtMoney(comprometido)}</span>
+                <span className="mx-2 text-muted-foreground">·</span>
+                Livre para novos lances:{" "}
+                <span className="font-semibold tabular-nums">
+                  {capLivre != null ? fmtMoney(capLivre) : "—"}
+                </span>
+              </div>
+            )}
             {lances && (
               <div
                 className={cn(
@@ -378,6 +406,12 @@ function LeilaoPage() {
                       className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm"
                     >
                       <span className="min-w-[160px] flex-1 font-medium">
+                        <span
+                          className="mr-2 inline-block w-14 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground"
+                          title={f.pos ? `Posição: ${f.pos}` : "Posição ainda não definida"}
+                        >
+                          {f.pos ?? "—"}
+                        </span>
                         <a
                           href={f.espnId ? espnPlayerUrl(f.espnId) : espnSearchUrl(f.name)}
                           target="_blank"

@@ -2,6 +2,9 @@
 // Regra da liga (desde 2017): jogador com 30+ jogos e 10+ min/jogo na temporada; 30% da posição
 // em CADA uma das duas últimas temporadas válidas (não soma). Jogador de 1º ano (só 1 temporada
 // válida): 60% naquela temporada. Sem temporada válida: sem sugestão automática.
+// A TEMPORADA ATUAL NÃO CONTA (definido pelo dono em 05/12/2026): só entram as temporadas anteriores.
+// Desempate (dono, 23/11/2026): se nenhuma posição passa do limite, vale a de mais tempo na última
+// temporada válida.
 
 export const POS_ORDEM = ["PG", "SG", "SF", "PF", "C"] as const;
 export const MIN_JOGOS = 30;
@@ -129,8 +132,16 @@ function opcoesDe(idx: number[]): string[] {
   return out;
 }
 
-export function sugerirPosicao(brutas: LinhaPBP[]): SugestaoBR {
-  const temps = consolidarTemporadas(brutas);
+/** Rótulo da temporada NBA em andamento ("2026-27"); a temporada começa em outubro. */
+export function temporadaAtualPadrao(hoje: Date = new Date()): string {
+  const y = hoje.getFullYear();
+  const ini = hoje.getMonth() >= 8 ? y : y - 1; // setembro em diante = temporada nova
+  return `${ini}-${String((ini + 1) % 100).padStart(2, "0")}`;
+}
+
+export function sugerirPosicao(brutas: LinhaPBP[], temporadaAtual: string = temporadaAtualPadrao()): SugestaoBR {
+  // a temporada atual (e qualquer posterior) fica de fora do cálculo
+  const temps = consolidarTemporadas(brutas).filter((r) => r.season < temporadaAtual);
   const validas = temps.filter((r) => r.g >= MIN_JOGOS && r.g > 0 && r.mp / r.g >= MIN_MPG);
 
   if (validas.length === 0) {
@@ -177,12 +188,14 @@ export function sugerirPosicao(brutas: LinhaPBP[]): SugestaoBR {
       regra: `${descricao} Mais de uma combinação possível: o admin escolhe.`,
     };
   }
-  const maiores = usadas.map((r) => argmax(r.pct));
+  // desempate: posição com mais tempo na última temporada válida
+  const ultima = usadas[usadas.length - 1];
+  const topo = POS_ORDEM[argmax(ultima.pct)];
   return {
     ...base,
-    status: "sem_consenso",
-    sugestao: null,
-    opcoes: opcoesDe(maiores),
-    regra: `${descricao} Nenhuma posição cumpre o critério: o admin decide.`,
+    status: "clara",
+    sugestao: topo,
+    opcoes: [topo],
+    regra: `${descricao} Nenhuma posição cumpre o critério: desempate pela posição com mais tempo na última temporada válida (${ultima.season}). Resultado: ${topo}.`,
   };
 }
