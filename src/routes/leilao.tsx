@@ -50,6 +50,8 @@ function LeilaoPage() {
   const resultRef = useRef<HTMLDivElement | null>(null);
   const [fas, setFas] = useState<FA[]>([]);
   const [myBids, setMyBids] = useState<Record<string, MyBid>>({});
+  // regra das 5 semanas: jogadores que meu time não pode contratar ainda (player_id -> semana de liberação)
+  const [bloqueios, setBloqueios] = useState<Record<string, number>>({});
   const [inputs, setInputs] = useState<Record<string, string>>({});
   const [search, setSearch] = useState("");
   const [novoNome, setNovoNome] = useState("");
@@ -91,6 +93,13 @@ function LeilaoPage() {
       const capRes = await callRpc("team_cap_usage", { _season_id: cur.id });
       const capRows = (capRes.data ?? []) as { team_id: string; available: number }[];
       setCapAvail(capRows.find((c) => c.team_id === teamId)?.available ?? null);
+
+      const blkRes = await callRpc("get_bloqueios_time");
+      const blk: Record<string, number> = {};
+      for (const r of (blkRes.data ?? []) as { player_id: string; until_week: number }[]) {
+        blk[r.player_id] = r.until_week;
+      }
+      setBloqueios(blk);
 
       const lanRes = await callRpc("lances_disponiveis", { _week: wk });
       if (!lanRes.error && lanRes.data) {
@@ -277,7 +286,8 @@ function LeilaoPage() {
       <p className="mt-2 text-sm text-muted-foreground">
         Lance = salário oferecido (mín {fmtMoney(MIN_BID)}). O maior salário leva; empate, quem
         lançou antes. Lance <strong>não garante</strong> contratação: o cap e as vagas são
-        resolvidos na consolidação de domingo.
+        resolvidos na consolidação de domingo. Jogador que seu time dispensou (ou que saiu do seu
+        time antes de ser dispensado por outro) fica bloqueado por 5 semanas da liga.
       </p>
 
       {result && (
@@ -400,6 +410,8 @@ function LeilaoPage() {
                 {filtered.map((f) => {
                   const bid = myBids[f.playerId];
                   const busyRow = busy === f.playerId;
+                  const bloqAte = bloqueios[f.playerId];
+                  const bloqueado = bloqAte != null;
                   return (
                     <li
                       key={f.playerId}
@@ -427,6 +439,14 @@ function LeilaoPage() {
                           </span>
                         )}
                       </span>
+                      {bloqueado && (
+                        <span
+                          className="w-full text-xs text-amber-700 dark:text-amber-400"
+                          title="Regra das 5 semanas: quem dispensou o jogador (ou o teve antes dele ser dispensado) espera 5 semanas para voltar a contratá-lo."
+                        >
+                          Lance proibido: seu time só pode contratar este jogador a partir da semana {bloqAte}.
+                        </span>
+                      )}
                       {bid && (
                         <span
                           className={cn(
@@ -451,11 +471,12 @@ function LeilaoPage() {
                           setInputs((cur) => ({ ...cur, [f.playerId]: e.target.value }))
                         }
                         className="w-32"
+                        disabled={bloqueado}
                       />
                       <Button
                         size="sm"
                         onClick={() => void darLance(f.playerId)}
-                        disabled={busyRow || (semLance && !(bid && bid.status === "active"))}
+                        disabled={bloqueado || busyRow || (semLance && !(bid && bid.status === "active"))}
                       >
                         {busyRow ? "..." : bid && bid.status === "active" ? "Atualizar" : "Dar lance"}
                       </Button>

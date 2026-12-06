@@ -128,9 +128,20 @@ function fmtDeadline(local: string): string {
 }
 
 /** Monta os itens do propor_troca a partir da seleção. Erros locais = o que dá pra checar sem ir ao servidor. */
-function buildItens(selected: Record<string, Sel>, assetsByTeam: Record<string, TeamAssets>) {
+function buildItens(
+  selected: Record<string, Sel>,
+  assetsByTeam: Record<string, TeamAssets>,
+  dispensas: string[] = [],
+  myTeamId: string | null = null,
+) {
   const itens: Record<string, unknown>[] = [];
   const errors: string[] = [];
+  // dispensas anexadas: executadas só se a troca for aceita e aprovada
+  if (myTeamId) {
+    for (const pid of dispensas) {
+      itens.push({ asset_type: "release", player_id: pid, from_team_id: myTeamId });
+    }
+  }
   for (const [k, sel] of Object.entries(selected)) {
     const { kind, id } = splitKey(k);
     const asset = findAsset(assetsByTeam[sel.from], kind, id);
@@ -316,6 +327,9 @@ function TrocarPage() {
   const [selected, setSelected] = useState<Record<string, Sel>>({});
   const [deadline, setDeadline] = useState<string>(defaultDeadline());
   const [mensagem, setMensagem] = useState<string>(""); // explicação da proposta (opcional, até 300)
+  // dispensas anexadas à proposta (player_id de jogadores ativos do meu time) + efeito de cada uma (salário, multa)
+  const [dispensas, setDispensas] = useState<string[]>([]);
+  const [dispPrev, setDispPrev] = useState<Record<string, { salary: number; multa: number }>>({});
 
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
@@ -323,6 +337,7 @@ function TrocarPage() {
     groups: { from: string; to: string; labels: string[] }[];
     teams: string[];
     deadline: string;
+    dispText: string;
   } | null>(null);
 
   // Simulação (cap, vagas e validade) via banco
@@ -368,6 +383,14 @@ function TrocarPage() {
       }
 
       setAssetsByTeam({ [teamId]: await loadTeamAssets(teamId, cur) });
+
+      // efeito da dispensa de cada jogador ativo meu (salário que sai e multa do ano)
+      const prevRes = await callRpc("get_dispensas_previa");
+      const prev: Record<string, { salary: number; multa: number }> = {};
+      for (const r of (prevRes.data ?? []) as { player_id: string; salary: number | string; multa: number | string }[]) {
+        prev[r.player_id] = { salary: Number(r.salary), multa: Number(r.multa) };
+      }
+      setDispPrev(prev);
     } catch (e) {
       setLoadError(e instanceof Error ? e.message : "Erro ao carregar.");
     } finally {
@@ -430,10 +453,16 @@ function TrocarPage() {
         });
         const next: Record<string, Sel> = {};
         const missing: string[] = [];
+        const dispList: string[] = [];
         for (const it of its) {
-          if (!it.from_team_id || !it.to_team_id) continue;
+          if (!it.from_team_id || (!it.to_team_id && it.asset_type !== "release")) continue;
           const from = it.from_team_id;
-          const to = it.to_team_id;
+          const to = it.to_team_id as string;
+          if (it.asset_type === "release" && it.player_id && from === teamId) {
+            if (byTeam[teamId]?.players.some((p) => p.id === it.player_id && !p.injury)) dispList.push(it.player_id);
+            else missing.push("uma dispensa (jogador já não está ativo)");
+            continue;
+          }
           if (it.asset_type === "player" && it.player_id) {
             const a = findAsset(byTeam[from], "player", it.player_id);
             if (a) next[akey(a)] = { from, to };
@@ -456,6 +485,7 @@ function TrocarPage() {
         setAssetsByTeam(byTeam);
         setOtherIds(others);
         setSelected(next);
+        setDispensas(dispList);
         setContraInfo({
           ok: true,
           message:
@@ -502,6 +532,8 @@ function TrocarPage() {
   function toggleAsset(a: Asset, fromTeam: string) {
     setResult(null);
     const k = akey(a);
+    // um jogador não pode estar na troca e na dispensa ao mesmo tempo
+    if (a.kind === "player") setDispensas((cur) => cur.filter((x) => x !== a.id));
     setSelected((cur) => {
       const next = { ...cur };
       if (next[k]) {
@@ -527,7 +559,38 @@ function TrocarPage() {
   }
 
   const count = Object.keys(selected).length;
-  const built = useMemo(() => buildItens(selected, assetsByTeam), [selected, assetsByTeam]);
+  const built = useMemo(
+    () => buildItens(selected, assetsByTeam, dispensas, teamId ?? null),
+    [selected, assetsByTeam, dispensas, teamId],
+  );
+
+  function toggleDispensa(pid: string) {
+    setResult(null);
+    setDispensas((cur) => (cur.includes(pid) ? cur.filter((x) => x !== pid) : [...cur, pid]));
+  }
+
+  // jogadores meus que podem ser dispensados junto: ativos (não lesionados) e fora da troca
+  const dispensaveis = useMemo(() => {
+    if (!teamId) return [];
+    const emTroca = new Set(
+      Object.keys(selected)
+        .map(splitKey)
+        .filter((x) => x.kind === "player")
+        .map((x) => x.id),
+    );
+    return (assetsByTeam[teamId]?.players ?? []).filter((p) => !p.injury && !emTroca.has(p.id));
+  }, [assetsByTeam, selected, teamId]);
+  const dispTotal = useMemo(
+    () =>
+      dispensas.reduce(
+        (acc, pid) => ({
+          salary: acc.salary + (dispPrev[pid]?.salary ?? 0),
+          multa: acc.multa + (dispPrev[pid]?.multa ?? 0),
+        }),
+        { salary: 0, multa: 0 },
+      ),
+    [dispensas, dispPrev],
+  );
 
   // Prévia: roda a simulação no banco (debounce) sempre que os itens mudam
   const itensKey = JSON.stringify(built.itens);
@@ -569,6 +632,20 @@ function TrocarPage() {
     return groupTradeByDirection(items);
   }, [selected, assetsByTeam, teamName]);
 
+  // texto das dispensas anexadas: "Fulano (PG · $1,000K · multa $50,000)"
+  const dispText = useMemo(() => {
+    const list = assetsByTeam[teamId ?? ""]?.players ?? [];
+    return dispensas
+      .map((pid) => {
+        const p = list.find((x) => x.id === pid);
+        if (!p) return null;
+        const m = dispPrev[pid]?.multa ?? 0;
+        return `${p.name} (multa ${m > 0 ? fmtMoney(m) : "isenta"})`;
+      })
+      .filter(Boolean)
+      .join(" · ");
+  }, [dispensas, assetsByTeam, dispPrev, teamId]);
+
   const problems = [...built.errors, ...(sim?.errors ?? [])];
   const previewUnavailable = simError !== null; // função de simulação indisponível: o servidor confere ao propor
   const canPropose =
@@ -604,6 +681,7 @@ function TrocarPage() {
       groups: summary,
       teams: participating.map((t) => teamName(t)),
       deadline: fmtDeadline(deadline),
+      dispText,
     };
     setSubmitting(true);
     setResult(null);
@@ -618,6 +696,7 @@ function TrocarPage() {
       setResult({ ok: false, message: error.message });
     } else {
       setSelected({});
+      setDispensas([]);
       setMensagem("");
       setContraInfo(null);
       setDone(snapshot);
@@ -631,6 +710,7 @@ function TrocarPage() {
     setResult(null);
     setOtherIds([]);
     setSelected({});
+    setDispensas([]);
     setMensagem("");
     setContraInfo(null);
     comApplied.current = true;
@@ -714,6 +794,12 @@ function TrocarPage() {
                 <span className="font-medium">{g.to}</span>: {g.labels.join(" · ")}
               </p>
             ))}
+            {done.dispText && (
+              <p>
+                <span className="font-medium">{teamName(teamId)}</span> dispensa, só se a troca for aceita:{" "}
+                {done.dispText}
+              </p>
+            )}
           </div>
           <div className="mt-6 flex flex-wrap gap-3">
             <Button asChild>
@@ -811,6 +897,52 @@ function TrocarPage() {
                 })}
               </div>
 
+              {/* Dispensas anexadas */}
+              <section className="mt-6 rounded-lg border border-border bg-card">
+                <div className="border-b border-border bg-muted/40 px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Dispensar junto (opcional)
+                </div>
+                <div className="px-4 py-3 text-sm">
+                  <p className="text-xs text-muted-foreground">
+                    Para tornar a troca válida (ex.: vagas), você pode anexar a dispensa de jogadores seus que
+                    não estão na troca. A dispensa só acontece se todos aceitarem e o admin aprovar, junto com a
+                    troca. A multa segue as regras normais de dispensa e entra no seu cap. Os outros times veem
+                    as dispensas na proposta. O time precisa continuar com no mínimo 12 jogadores ativos.
+                  </p>
+                  {dispensaveis.length === 0 ? (
+                    <p className="mt-2 text-muted-foreground">Nenhum jogador disponível para dispensar.</p>
+                  ) : (
+                    <ul className="mt-2 grid gap-x-6 sm:grid-cols-2">
+                      {dispensaveis.map((p) => {
+                        const on = dispensas.includes(p.id);
+                        const ef = dispPrev[p.id];
+                        return (
+                          <li key={p.id}>
+                            <label className={cn("flex cursor-pointer items-center gap-2 rounded px-1 py-1.5", on && "bg-red-500/10")}>
+                              <input type="checkbox" checked={on} onChange={() => toggleDispensa(p.id)} className="h-4 w-4" />
+                              <span className="flex-1">
+                                <span className="font-medium">{p.name}</span>
+                                <span className="ml-2 text-xs text-muted-foreground">{p.position ?? "—"}</span>
+                                <span className="ml-2 text-xs tabular-nums text-muted-foreground">
+                                  {p.salary ? fmtMoneyShort(p.salary) : "—"}
+                                  {ef ? ` · multa ${ef.multa > 0 ? fmtMoneyShort(ef.multa) : "isenta"}` : ""}
+                                </span>
+                              </span>
+                            </label>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                  {dispensas.length > 0 && (
+                    <p className="mt-2 border-t border-border/60 pt-2 text-xs">
+                      {dispensas.length} dispensa(s): libera {fmtMoneyShort(dispTotal.salary)} de salário e gera{" "}
+                      {fmtMoneyShort(dispTotal.multa)} de multa neste ano (o cap acima já considera isso).
+                    </p>
+                  )}
+                </div>
+              </section>
+
               {/* Resumo + validação */}
               <section className="mt-6 rounded-lg border border-border bg-card">
                 <div className="border-b border-border bg-muted/40 px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -827,6 +959,12 @@ function TrocarPage() {
                         <span className="text-muted-foreground">{g.labels.join(" · ")}</span>
                       </p>
                     ))
+                  )}
+                  {dispText && (
+                    <p>
+                      <span className="font-medium">{teamName(teamId)}</span> dispensa, só se a troca for aceita:{" "}
+                      <span className="text-muted-foreground">{dispText}</span>
+                    </p>
                   )}
 
                   {count > 0 && (
@@ -927,6 +1065,12 @@ function TrocarPage() {
                             <span className="font-medium text-foreground">{g.to}</span>: {g.labels.join(" · ")}
                           </p>
                         ))}
+                        {dispText && (
+                          <p>
+                            <span className="font-medium text-foreground">{teamName(teamId)}</span> dispensa (só se a
+                            troca for aceita): {dispText}
+                          </p>
+                        )}
                         <p>Prazo de aceite: {fmtDeadline(deadline)}.</p>
                         {mensagem.trim() && (
                           <p>

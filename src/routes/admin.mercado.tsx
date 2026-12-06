@@ -374,8 +374,20 @@ function AdminMercadoPage() {
         }
       }
 
+      const dispRes = await callRpc("get_troca_dispensas", { _tx_ids: txs.map((t) => t.id) });
+      const dispFine: Record<string, number> = {};
+      for (const r of (dispRes.data ?? []) as { transaction_id: string; player_id: string; multa: number | string }[]) {
+        dispFine[`${r.transaction_id}|${r.player_id}`] = Number(r.multa);
+      }
+
       const itemLabel = (i: Item): string =>
-        i.asset_type === "player"
+        i.asset_type === "release"
+          ? `${i.player_id ? playerName[i.player_id] ?? "—" : "—"} · multa ${
+              (dispFine[`${i.transaction_id}|${i.player_id}`] ?? 0) > 0
+                ? fmtMoney(dispFine[`${i.transaction_id}|${i.player_id}`])
+                : "isenta"
+            }`
+          : i.asset_type === "player"
           ? i.player_id
             ? [playerName[i.player_id] ?? "—", fmtContract(contractMap.get(i.player_id))]
                 .filter(Boolean)
@@ -413,7 +425,7 @@ function AdminMercadoPage() {
               ? myItems.map((i) => ({
                   label: itemLabel(i),
                   fromName: i.from_team_id ? teamName[i.from_team_id] ?? "—" : "—",
-                  toName: i.to_team_id ? teamName[i.to_team_id] ?? "—" : "—",
+                  toName: i.asset_type === "release" ? "dispensa (só se a troca for executada)" : i.to_team_id ? teamName[i.to_team_id] ?? "—" : "—",
                 }))
               : null,
         };

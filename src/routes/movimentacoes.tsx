@@ -77,6 +77,7 @@ function playerDetail(it: MovItem): string {
 function assetLabel(it: MovItem): string {
   if (it.asset_type === "player") return `${it.player ?? "—"}${playerDetail(it)}`;
   if (it.asset_type === "pick") return it.pick ? `Pick ${it.pick}` : "Pick";
+  if (it.asset_type === "release") return `${it.player ?? "—"} (dispensado junto da troca)`;
   return multaLabel(it);
 }
 
@@ -355,7 +356,7 @@ function MovimentacoesPage() {
                     m.items.map((it) => ({
                       label: assetLabel(it),
                       fromName: it.from ?? "—",
-                      toName: it.to ?? "—",
+                      toName: it.asset_type === "release" ? "dispensa" : (it.to ?? "—"),
                     })),
                   ).map((g, gi) => (
                     <div key={gi}>

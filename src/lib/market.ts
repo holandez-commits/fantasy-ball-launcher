@@ -122,7 +122,7 @@ export const IR_TYPE_RULE: Record<IrType, string> = {
   partial:
     "Para jogador parado por 3 semanas ou mais. Libera a vaga no elenco, mas o salário continua contando normalmente no cap. Quando voltar a jogar, o time precisa ter vaga para reativá-lo (com elenco cheio, é preciso dispensar ou trocar alguém antes).",
   out_of_season:
-    "Para jogador que não vai mais atuar na temporada. Libera a vaga e só 20% do salário da temporada atual conta no cap; o resto do contrato não muda. Retorno só na próxima temporada.",
+    "Para jogador que não vai mais atuar na temporada. Libera a vaga e só 20% do salário da temporada atual conta no cap (mínimo de $50,000); o resto do contrato não muda. Retorno só na próxima temporada.",
 };
 
 export function irTypeLabel(t: string | null | undefined): string | null {
@@ -131,7 +131,7 @@ export function irTypeLabel(t: string | null | undefined): string | null {
 
 /** Parte do salário da temporada atual que conta no cap de um jogador lesionado. */
 export function irCapSalary(salary: number, t: string | null | undefined): number {
-  return t === "out_of_season" ? Math.round(salary * 0.2) : salary;
+  return t === "out_of_season" ? Math.min(salary, Math.max(Math.round(salary * 0.2), 50_000)) : salary; // 20% do salário, piso de $50,000
 }
 
 export const TX_STATUS_LABEL: Record<string, string> = {

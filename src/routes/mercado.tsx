@@ -191,6 +191,12 @@ function MercadoPage() {
 
     const penaltyIds = [...new Set(items.map((i) => i.source_penalty_id).filter(Boolean) as string[])];
     const contractMap = await fetchContractMap(playerIds).catch(() => new Map());
+    // dispensas anexadas às propostas: multa que cada uma gera (calculada no banco)
+    const dispRes = await callRpc("get_troca_dispensas", { _tx_ids: ids });
+    const dispFine: Record<string, number> = {};
+    for (const r of (dispRes.data ?? []) as { transaction_id: string; player_id: string; multa: number | string }[]) {
+      dispFine[`${r.transaction_id}|${r.player_id}`] = Number(r.multa);
+    }
     const [penRes, teamsRes, playersRes, picksRes] = await Promise.all([
       penaltyIds.length
         ? db.from("team_penalties").select("id, season:seasons(label)").in("id", penaltyIds)
@@ -260,7 +266,11 @@ function MercadoPage() {
           .map((a) => ({ team: teamName[a.team_id] ?? "—", accepted: a.accepted, mensagem: a.mensagem })),
         items: myItems.map((i) => ({
           label:
-            i.asset_type === "player"
+            i.asset_type === "release"
+              ? `${i.player_id ? playerName[i.player_id] ?? "—" : "—"} · multa ${
+                  (dispFine[`${t.id}|${i.player_id}`] ?? 0) > 0 ? fmtMoney(dispFine[`${t.id}|${i.player_id}`]) : "isenta"
+                }`
+              : i.asset_type === "player"
               ? i.player_id
                 ? [playerName[i.player_id] ?? "—", fmtContract(contractMap.get(i.player_id))]
                     .filter(Boolean)
@@ -272,7 +282,7 @@ function MercadoPage() {
                   : "Pick"
                 : `Multa ${i.source_penalty_id && penaltyYear[i.source_penalty_id] ? `${penaltyYear[i.source_penalty_id]} · ` : ""}${fmtMoney(i.amount ?? 0)}`,
           fromName: i.from_team_id ? teamName[i.from_team_id] ?? "—" : "—",
-          toName: i.to_team_id ? teamName[i.to_team_id] ?? "—" : "—",
+          toName: i.asset_type === "release" ? "dispensa (só se a troca for executada)" : i.to_team_id ? teamName[i.to_team_id] ?? "—" : "—",
         })),
       }];
     });
@@ -988,7 +998,7 @@ function MercadoPage() {
                 </div>
                 <p className="mt-2 text-xs text-muted-foreground">
                   Jogador lesionado não ocupa vaga. Lesão parcial: o salário continua contando no cap. Lesão
-                  fora da temporada: conta só 20% do salário da temporada atual e o retorno é só na
+                  fora da temporada: conta só 20% do salário da temporada atual (mínimo de $50,000) e o retorno é só na
                   próxima temporada. Na lesão parcial, você pede a volta aqui: com vaga no elenco (menos de 15
                   ativos) o jogador volta na hora e já pode ser escalado; sem vaga, dispense alguém
                   antes.
