@@ -15,7 +15,7 @@ import {
 } from "../lib/confronto-sheet";
 import { espnPlayerUrl } from "../lib/links";
 import { FinalizarPartida } from "@/components/FinalizarPartida";
-import { TimelineSemana, useProjecao, resolverLinhas, type ProjResult } from "@/components/TimelineSemana";
+import { TimelineSemana, useProjecao, resolverLinhas, realocarLinhas, type ProjResult } from "@/components/TimelineSemana";
 
 // ─── Types ──────────────────────────────────────────────────────────────────────
 
@@ -787,6 +787,28 @@ function BoxScore({
   const info = resolverLinhas(proj.data, lado, side.players, normalizeNick);
   const nSubst = info.filter((i) => i?.subst?.some((v) => v !== null)).length;
   const somaSubst = [0, 1, 2, 3, 4, 5, 6].map((c) => info.reduce((acc, i) => acc + (i?.delta ? i.delta[c] : 0), 0));
+  // posição de exibição segue o motor (planilha pode lançar o reserva na linha de outra posição); totais não mudam
+  const linhasView = realocarLinhas(
+    proj.data,
+    lado,
+    side.players,
+    info,
+    normalizeNick,
+    (l) => ({ ...l, isReserve: true }),
+    (l) => ({
+      ...l,
+      name: null,
+      isReserve: false,
+      pts: null,
+      reb: null,
+      ast: null,
+      stl: null,
+      blk: null,
+      three_pm: null,
+      turnovers: null,
+      played: false,
+    }),
+  );
   return (
     <div>
       <h3 className="mb-2 font-display text-lg tracking-tight">{title}</h3>
@@ -813,9 +835,8 @@ function BoxScore({
             </tr>
           </thead>
           <tbody>
-            {side.players.map((p, idx) => {
+            {linhasView.map(({ linha: p, info: inf }, idx) => {
               const empty = p.name === null;
-              const inf = info[idx];
               const sub = inf?.subst ?? null;
               return (
                 <tr key={idx} className={cn("border-t border-border/50", (empty || !p.played) && !sub && !inf && "opacity-40")}>

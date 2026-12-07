@@ -540,6 +540,66 @@ export function resolverLinhas(
   });
 }
 
+export type LinhaExibida<L> = {
+  linha: L;
+  info: LinhaInfo | null;
+  /** "entrou": jogador trazido de outra linha; "saiu": linha que cedeu o jogador (fica vaga) */
+  movida: "entrou" | "saiu" | null;
+};
+
+/**
+ * A planilha às vezes lança o reserva que cobre uma vaga na linha de OUTRA posição (ex.: Klay, reserva do SG,
+ * escrito na linha do 6H, com a linha do SG vazia). Quando o motor usa o jogador em outra vaga e a linha dessa
+ * vaga está vazia na planilha, mostra o jogador na vaga que o motor mandou e deixa a linha de origem vaga.
+ * Só reposiciona a exibição: os totais continuam sendo os da planilha. Sem motor, devolve as linhas como vieram.
+ */
+export function realocarLinhas<L extends LinhaPlanilha>(
+  proj: Payload | null,
+  lado: "home" | "away",
+  linhas: L[],
+  info: (LinhaInfo | null)[],
+  norm: (s: string) => string,
+  marcarReserva: (l: L) => L,
+  vazia: (l: L) => L,
+): LinhaExibida<L>[] {
+  const view: LinhaExibida<L>[] = linhas.map((linha, i) => ({ linha, info: info[i] ?? null, movida: null }));
+  if (!proj) return view;
+  const slots = proj.slots.filter((s) => s.lado === lado).sort((a, b) => a.ordem - b.ordem);
+  if (slots.length !== linhas.length) return view;
+  const nome = (id: string | null) => (id ? proj.jogadores[id]?.nome ?? null : null);
+  for (let j = 0; j < linhas.length; j++) {
+    const l = linhas[j];
+    if (!l.name || l.pts === null || view[j].movida) continue;
+    const n = norm(l.name);
+    const usadoAqui = nome(slots[j].usado);
+    if (usadoAqui && norm(usadoAqui) === n) continue; // o motor conta o jogador nesta mesma linha
+    const k = slots.findIndex((s, i) => i !== j && !!nome(s.usado) && norm(nome(s.usado)!) === n);
+    if (k < 0 || linhas[k].name !== null || view[k].movida) continue;
+    const sk = slots[k];
+    view[k] = {
+      linha: marcarReserva(l),
+      info: {
+        chip: { texto: FONTE_INFO[sk.fonte].texto, cls: FONTE_INFO[sk.fonte].cls },
+        detalhe: `${l.name} cobre${sk.fonte === "reserva" ? " (definitivo)" : ""}`,
+        subst: null,
+        delta: null,
+      },
+      movida: "entrou",
+    };
+    view[j] = {
+      linha: vazia(l),
+      info: {
+        chip: { texto: FONTE_INFO[slots[j].fonte].texto, cls: FONTE_INFO[slots[j].fonte].cls },
+        detalhe: `${l.name} já conta no ${sk.pos}`,
+        subst: null,
+        delta: null,
+      },
+      movida: "saiu",
+    };
+  }
+  return view;
+}
+
 // ─── Glossário ──────────────────────────────────────────────────────────────────
 
 function Glossario() {

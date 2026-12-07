@@ -30,6 +30,7 @@ import { Route as EscalarRouteImport } from './routes/escalar'
 import { Route as EscalacoesRouteImport } from './routes/escalacoes'
 import { Route as ElencosRouteImport } from './routes/elencos'
 import { Route as DraftRouteImport } from './routes/draft'
+import { Route as ConferenciaRouteImport } from './routes/conferencia'
 import { Route as ClassificadosRouteImport } from './routes/classificados'
 import { Route as ClassificacaoRouteImport } from './routes/classificacao'
 import { Route as CalendarioRouteImport } from './routes/calendario'
@@ -146,6 +147,11 @@ const DraftRoute = DraftRouteImport.update({
   path: '/draft',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ConferenciaRoute = ConferenciaRouteImport.update({
+  id: '/conferencia',
+  path: '/conferencia',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ClassificadosRoute = ClassificadosRouteImport.update({
   id: '/classificados',
   path: '/classificados',
@@ -202,6 +208,7 @@ export interface FileRoutesByFullPath {
   '/calendario': typeof CalendarioRoute
   '/classificacao': typeof ClassificacaoRoute
   '/classificados': typeof ClassificadosRoute
+  '/conferencia': typeof ConferenciaRoute
   '/draft': typeof DraftRoute
   '/elencos': typeof ElencosRoute
   '/escalacoes': typeof EscalacoesRoute
@@ -235,6 +242,7 @@ export interface FileRoutesByTo {
   '/calendario': typeof CalendarioRoute
   '/classificacao': typeof ClassificacaoRoute
   '/classificados': typeof ClassificadosRoute
+  '/conferencia': typeof ConferenciaRoute
   '/draft': typeof DraftRoute
   '/elencos': typeof ElencosRoute
   '/escalacoes': typeof EscalacoesRoute
@@ -269,6 +277,7 @@ export interface FileRoutesById {
   '/calendario': typeof CalendarioRoute
   '/classificacao': typeof ClassificacaoRoute
   '/classificados': typeof ClassificadosRoute
+  '/conferencia': typeof ConferenciaRoute
   '/draft': typeof DraftRoute
   '/elencos': typeof ElencosRoute
   '/escalacoes': typeof EscalacoesRoute
@@ -304,6 +313,7 @@ export interface FileRouteTypes {
     | '/calendario'
     | '/classificacao'
     | '/classificados'
+    | '/conferencia'
     | '/draft'
     | '/elencos'
     | '/escalacoes'
@@ -337,6 +347,7 @@ export interface FileRouteTypes {
     | '/calendario'
     | '/classificacao'
     | '/classificados'
+    | '/conferencia'
     | '/draft'
     | '/elencos'
     | '/escalacoes'
@@ -370,6 +381,7 @@ export interface FileRouteTypes {
     | '/calendario'
     | '/classificacao'
     | '/classificados'
+    | '/conferencia'
     | '/draft'
     | '/elencos'
     | '/escalacoes'
@@ -404,6 +416,7 @@ export interface RootRouteChildren {
   CalendarioRoute: typeof CalendarioRoute
   ClassificacaoRoute: typeof ClassificacaoRoute
   ClassificadosRoute: typeof ClassificadosRoute
+  ConferenciaRoute: typeof ConferenciaRoute
   DraftRoute: typeof DraftRoute
   ElencosRoute: typeof ElencosRoute
   EscalacoesRoute: typeof EscalacoesRoute
@@ -582,6 +595,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DraftRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/conferencia': {
+      id: '/conferencia'
+      path: '/conferencia'
+      fullPath: '/conferencia'
+      preLoaderRoute: typeof ConferenciaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/classificados': {
       id: '/classificados'
       path: '/classificados'
@@ -660,6 +680,7 @@ const rootRouteChildren: RootRouteChildren = {
   CalendarioRoute: CalendarioRoute,
   ClassificacaoRoute: ClassificacaoRoute,
   ClassificadosRoute: ClassificadosRoute,
+  ConferenciaRoute: ConferenciaRoute,
   DraftRoute: DraftRoute,
   ElencosRoute: ElencosRoute,
   EscalacoesRoute: EscalacoesRoute,
