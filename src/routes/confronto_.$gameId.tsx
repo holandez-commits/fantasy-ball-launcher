@@ -291,7 +291,15 @@ type ParcialRow = {
   ow: "h" | "a" | null; // vencedor na planilha
   pw: "h" | "a" | null; // vencedor com provisórios
 };
-type Parcial = { rows: ParcialRow[]; homeScore: number; awayScore: number; homeN: number; awayN: number };
+type Parcial = {
+  rows: ParcialRow[];
+  homeScore: number;
+  awayScore: number;
+  homeN: number; // linhas complementadas (provisórios + ESPN)
+  awayN: number;
+  homeE: number; // dessas, as preenchidas pela ESPN (planilha sem valor)
+  awayE: number;
+};
 
 function vencedor(h: number, a: number, lowerWins: boolean): "h" | "a" | null {
   if (h === a) return null;
@@ -303,6 +311,7 @@ function calcParcial(data: ConfrontoOriented, proj: ProjResult): Parcial | null 
     const info = resolverLinhas(proj.data, l, side.players, normalizeNick);
     return {
       n: info.filter((i) => i?.subst?.some((v) => v !== null)).length,
+      e: info.filter((i) => i?.espn && i?.subst?.some((v) => v !== null)).length,
       soma: CATEGORIES.map((_, c) => info.reduce((acc, i) => acc + (i?.delta ? i.delta[c] : 0), 0)),
     };
   };
@@ -333,6 +342,8 @@ function calcParcial(data: ConfrontoOriented, proj: ProjResult): Parcial | null 
     awayScore: rows.filter((r) => r.pw === "a").length,
     homeN: H.n,
     awayN: A.n,
+    homeE: H.e,
+    awayE: A.e,
   };
 }
 
@@ -568,10 +579,10 @@ function Scoreboard({ payload, parcial }: { payload: ConfrontoPayload; parcial: 
           </div>
           {parcial && (
             <span
-              title="Placar se os reservas provisórios forem confirmados"
+              title="Placar somando os números da ESPN (onde a planilha está sem valor) e os reservas provisórios"
               className="inline-flex items-center gap-2 whitespace-nowrap rounded-full bg-amber-500/15 px-3 py-1 text-[11px] font-semibold text-amber-800 dark:text-amber-300 md:text-xs"
             >
-              Parcial com provisórios
+              {parcial.homeE + parcial.awayE > 0 ? "Parcial com ESPN" : "Parcial com provisórios"}
               <span className="font-display text-base font-medium tabular-nums leading-none md:text-lg">
                 {parcial.homeScore} × {parcial.awayScore}
               </span>
@@ -585,11 +596,13 @@ function Scoreboard({ payload, parcial }: { payload: ConfrontoPayload; parcial: 
         <div className="mt-4 flex items-center justify-between gap-4 border-t border-border/60 pt-3">
           <div className="flex flex-wrap items-center gap-2">
             <PendingTag n={homePending!} align="left" />
-            <ProvTag n={parcial?.homeN ?? 0} />
+            <ProvTag n={(parcial?.homeN ?? 0) - (parcial?.homeE ?? 0)} />
+            <EspnTag n={parcial?.homeE ?? 0} />
           </div>
           <div className="flex flex-row-reverse flex-wrap items-center gap-2">
             <PendingTag n={awayPending!} align="right" />
-            <ProvTag n={parcial?.awayN ?? 0} />
+            <ProvTag n={(parcial?.awayN ?? 0) - (parcial?.awayE ?? 0)} />
+            <EspnTag n={parcial?.awayE ?? 0} />
           </div>
         </div>
       )}
@@ -602,6 +615,18 @@ function ProvTag({ n }: { n: number }) {
   return (
     <span className="inline-flex items-center rounded-full bg-amber-500/15 px-2.5 py-1 text-xs font-semibold text-amber-800 dark:text-amber-300">
       {n} {n === 1 ? "reserva provisório" : "reservas provisórios"}
+    </span>
+  );
+}
+
+function EspnTag({ n }: { n: number }) {
+  if (n === 0) return null;
+  return (
+    <span
+      title="Planilha ainda sem valor: números da ESPN até ela atualizar"
+      className="inline-flex items-center rounded-full bg-amber-500/15 px-2.5 py-1 text-xs font-semibold text-amber-800 dark:text-amber-300"
+    >
+      {n} {n === 1 ? "linha da ESPN" : "linhas da ESPN"}
     </span>
   );
 }
@@ -659,8 +684,10 @@ function CategoryTable({
   const homeName = payload.meta.home.name;
   const awayName = payload.meta.away.name;
   // Visão da tabela: só existe a escolha quando há provisórios; senão é sempre a planilha.
-  const [view, setView] = useState<"planilha" | "prov">("planilha");
-  const prov = !!parcial && view === "prov";
+  // "auto": abre na visão com ESPN quando há linhas preenchidas por ela (planilha ainda sem valor).
+  const [view, setView] = useState<"auto" | "planilha" | "prov">("auto");
+  const temEspn = !!parcial && parcial.homeE + parcial.awayE > 0;
+  const prov = !!parcial && (view === "prov" || (view === "auto" && temEspn));
 
   const rows = CATEGORIES.map((c, i) => {
     const pr = parcial?.rows[i];
@@ -717,7 +744,7 @@ function CategoryTable({
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
-              Com provisórios
+              {temEspn ? "Com ESPN" : "Com provisórios"}
             </button>
           </div>
         </div>
@@ -759,8 +786,9 @@ function CategoryTable({
         {parcial && (
           <p>
             <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-amber-500 align-middle" />
-            Categoria que muda de resultado com os provisórios. Provisório = reserva cobrindo vaga cujo titular ainda pode
+            Categoria que muda de resultado com os complementos. Provisório = reserva cobrindo vaga cujo titular ainda pode
             jogar; se ele entrar em quadra, o número volta para o titular.
+            {temEspn && " Linhas da ESPN = planilha ainda sem valor; assim que ela atualizar, vale a planilha."}
           </p>
         )}
       </div>
@@ -786,6 +814,7 @@ function BoxScore({
   // status de cada vaga (motor novo) casado pelo nome com a linha da planilha
   const info = resolverLinhas(proj.data, lado, side.players, normalizeNick);
   const nSubst = info.filter((i) => i?.subst?.some((v) => v !== null)).length;
+  const nEspn = info.filter((i) => i?.espn && i?.subst?.some((v) => v !== null)).length;
   const somaSubst = [0, 1, 2, 3, 4, 5, 6].map((c) => info.reduce((acc, i) => acc + (i?.delta ? i.delta[c] : 0), 0));
   // posição de exibição segue o motor (planilha pode lançar o reserva na linha de outra posição); totais não mudam
   const linhasView = realocarLinhas(
@@ -883,7 +912,7 @@ function BoxScore({
                         sub && "italic text-amber-700 dark:text-amber-300",
                         !sub && !p.played && inf && "opacity-40",
                       )}
-                      title={sub ? "Dados do reserva (provisório)" : undefined}
+                      title={sub ? (inf?.espn ? "Dados da ESPN (planilha ainda sem valor)" : "Dados do reserva (provisório)") : undefined}
                     >
                       {sub ? fmt(sub[c]) : fmt(v)}
                     </td>
@@ -919,7 +948,11 @@ function BoxScore({
             </tr>
             {nSubst > 0 && (
               <tr className="border-t border-border/50 bg-amber-500/5 text-amber-700 dark:text-amber-300">
-                <td className="px-3 py-1.5 text-left text-xs font-medium">Com reservas provisórios ({nSubst})</td>
+                <td className="px-3 py-1.5 text-left text-xs font-medium">{nEspn === 0
+                    ? `Com reservas provisórios (${nSubst})`
+                    : nEspn === nSubst
+                      ? `Com dados da ESPN (${nSubst})`
+                      : `Com ESPN e provisórios (${nSubst})`}</td>
                 {CATEGORIES.map((c, i) => (
                   <td key={c.key} className="px-2 py-1.5 text-right tabular-nums">
                     {Number(side.categories[i].value) + somaSubst[i]}

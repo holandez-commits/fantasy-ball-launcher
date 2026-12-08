@@ -451,6 +451,8 @@ export type LinhaInfo = {
   subst: (number | null)[] | null;
   /** subst − o que a planilha já soma nessa linha (nulo = 0): é o que entra no total "com provisórios" */
   delta: number[] | null;
+  /** true = linha sem valor na planilha preenchida com o jogo gravado pela ESPN (a planilha, quando tiver valor, manda) */
+  espn?: boolean;
 };
 
 /** Linha do box score da planilha (só o que o motor precisa para comparar). */
@@ -528,7 +530,12 @@ export function resolverLinhas(
     // O motor manda na vaga quando um reserva cobre ou quando o jogador da planilha já conta em outra
     // vaga: valem os números do motor (ou "—" se a vaga ainda não tem jogo) e só a diferença contra
     // a planilha entra no total — senão o mesmo jogo contaria duas vezes.
-    const motorManda = (cobre && (l.pts === null || (!!usadoNome && norm(usadoNome) !== n))) || duplicado;
+    // Planilha manda: só quando a linha está TOTALMENTE sem valor e a ESPN já gravou o jogo do próprio jogador
+    // da linha (titular contando, ou reserva já designado), os números da ESPN aparecem até a planilha atualizar.
+    const planilhaVazia = [l.pts, l.reb, l.ast, l.stl, l.blk, l.three_pm, l.turnovers].every((v) => v === null);
+    const espnPreenche =
+      planilhaVazia && !!s.usado && !!s.evento_usado && !!usadoNome && norm(usadoNome) === n && !cobre;
+    const motorManda = (cobre && (l.pts === null || (!!usadoNome && norm(usadoNome) !== n))) || duplicado || espnPreenche;
     const subst: (number | null)[] | null = motorManda
       ? s.usado
         ? [s.pts, s.reb, s.ast, s.stl, s.blk, s.tpm, s.tov]
@@ -536,7 +543,8 @@ export function resolverLinhas(
       : null;
     const planilha = [l.pts, l.reb, l.ast, l.stl, l.blk, l.three_pm, l.turnovers];
     const delta = subst ? subst.map((v, c) => (v ?? 0) - (planilha[c] ?? 0)) : null;
-    return { chip: { texto: info.texto, cls: info.cls }, detalhe, subst, delta };
+    if (espnPreenche && !detalhe) detalhe = "ESPN · planilha ainda sem valor";
+    return { chip: { texto: info.texto, cls: info.cls }, detalhe, subst, delta, espn: espnPreenche };
   });
 }
 
