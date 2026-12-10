@@ -1,7 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../integrations/supabase/client";
-import { ChevronRight, Shield } from "lucide-react";
+import { ChevronRight, Download, Shield } from "lucide-react";
+import { useAuth } from "../lib/auth";
 
 type TeamRow = {
   id: string;
@@ -29,7 +30,89 @@ export const Route = createFileRoute("/elencos")({
 // Ordem fixa das conferências (a mesma das abas da classificação).
 const CONFERENCES = ["Donut", "Bad Boys"] as const;
 
+type ExportRow = {
+  tipo: string;
+  time_nome: string;
+  conferencia: string | null;
+  jogador: string | null;
+  posicao: string | null;
+  status: string | null;
+  calouro: boolean | null;
+  sal_26_27: number | null;
+  sal_27_28: number | null;
+  sal_28_29: number | null;
+  sal_29_30: number | null;
+  sal_30_31: number | null;
+};
+
+function csvCell(v: string | number | boolean | null | undefined): string {
+  if (v === null || v === undefined) return "";
+  const s = typeof v === "boolean" ? (v ? "Sim" : "Não") : String(v);
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function buildCsv(rows: ExportRow[]): string {
+  const head = [
+    "Tipo", "Time", "Conferência", "Jogador", "Posição", "Status", "Calouro",
+    "Salário 26/27", "Salário 27/28", "Salário 28/29", "Salário 29/30", "Salário 30/31",
+  ];
+  const lines = rows.map((r) =>
+    [
+      r.tipo, r.time_nome, r.conferencia, r.jogador, r.posicao, r.status, r.calouro,
+      r.sal_26_27, r.sal_27_28, r.sal_28_29, r.sal_29_30, r.sal_30_31,
+    ].map(csvCell).join(","),
+  );
+  // BOM para o Excel abrir os acentos corretamente.
+  return "\uFEFF" + [head.join(","), ...lines].join("\r\n");
+}
+
+function ExportarElencosButton() {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function baixar() {
+    setBusy(true);
+    setErr(null);
+    // A RPC existe só no banco vivo (types.ts está defasado): chamada tipada de forma frouxa.
+    const rpc = supabase.rpc as unknown as (
+      fn: string,
+    ) => Promise<{ data: ExportRow[] | null; error: { message: string } | null }>;
+    const { data, error } = await rpc.call(supabase, "exportar_elencos");
+    if (error || !data) {
+      setErr(error?.message ?? "Falha ao gerar o arquivo.");
+      setBusy(false);
+      return;
+    }
+    const blob = new Blob([buildCsv(data)], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `elencos-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    setBusy(false);
+  }
+
+  return (
+    <div className="mt-5">
+      <button
+        type="button"
+        onClick={baixar}
+        disabled={busy}
+        className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium transition-colors hover:border-[color:var(--court)] hover:bg-muted/40 disabled:opacity-60"
+      >
+        <Download className="h-4 w-4" />
+        {busy ? "Gerando…" : "Baixar elencos (CSV)"}
+      </button>
+      {err && <p className="mt-2 text-sm text-destructive">{err}</p>}
+    </div>
+  );
+}
+
 function ElencosPage() {
+  const { user, isGm, isAdmin } = useAuth();
   const [teams, setTeams] = useState<TeamRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -67,6 +150,7 @@ function ElencosPage() {
       <p className="mt-3 max-w-2xl text-base leading-relaxed text-muted-foreground">
         Escolha um time para ver o elenco.
       </p>
+      {user && (isGm || isAdmin) && <ExportarElencosButton />}
 
       <div className="mt-8">
         {loading && <p className="text-sm text-muted-foreground">Carregando times…</p>}
